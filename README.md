@@ -18,7 +18,7 @@ https://youtu.be/apt9DX5mSoo?si=rwHeNUOIpiQ3VhYS ←  YouTube link
 
 - 🎤 **Audio Input** — Record via microphone OR upload `.wav` / `.mp3` / `.mp4`
 - 📝 **Speech-to-Text** — Groq Whisper API (fast, free tier)
-- 🧠 **Intent Detection** — Groq LLaMA 3.3 70B
+- 🧠 **Intent Detection** — Groq gpt-oss-120b
 - ⚡ **Tool Execution** — Create files, write code, summarize text, general chat
 - 🔀 **Compound Commands** — Handles multiple intents in one audio input
 - 🔒 **Sandboxed Output** — All file operations restricted to `output/` folder
@@ -33,7 +33,7 @@ Audio Input (mic / upload)
         ↓
 Speech-to-Text (Groq Whisper API)
         ↓
-Intent Detection (Groq LLaMA 3.3 70B)
+Intent Detection (Groq gpt-oss-120b)
         ↓
 Tool Execution
    ├── write_code   → generates code → saves to output/
@@ -46,10 +46,10 @@ Streamlit UI (shows transcription, intent, action, output)
 
 ### File Structure
 ```
-voice-ai-agent/
+voxai/
 ├── app.py           # Streamlit UI
 ├── stt.py           # Speech-to-Text (Groq Whisper)
-├── intent.py        # Intent detection (Groq LLaMA)
+├── intent.py        # # Intent detection (Groq gpt-oss-120b)
 ├── tools.py         # Tool execution
 ├── actions.py       # File operation helpers
 ├── background.png   # UI background image
@@ -126,7 +126,7 @@ To ensure the app works on **any device** without GPU requirements, I used **Gro
 pip install openai-whisper
 ```
 
-Similarly, for intent detection, **Groq's LLaMA 3.3 70B** is used instead of a local Ollama model to ensure compatibility across all devices.
+Similarly, for intent detection, **Groq's gpt-oss-120b** is used instead of a local Ollama model to ensure compatibility across all devices.
 
 ---
 
