@@ -63,7 +63,7 @@ def _detect_with_claude(transcription: str, api_key: str) -> dict:
             "https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization": f"Bearer {api_key}"},
             json={
-                "model": "llama-3.3-70b-versatile",
+                "model": "openai/gpt-oss-120b",
                 "messages": [
                     {"role": "system", "content": INTENT_SYSTEM_PROMPT},
                     {"role": "user", "content": transcription}
