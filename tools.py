@@ -188,12 +188,19 @@ def _call_llm(prompt: str, system: str) -> str:
                         {"role": "system", "content": system},
                         {"role": "user", "content": prompt}
                     ],
+                    "reasoning_effort": "low",
+                    "max_completion_tokens": 4096,
                 },
-                timeout=20.0,
+                timeout=30.0,
             )
             if response.status_code == 200:
-                return response.json()["choices"][0]["message"]["content"]
-            print("Groq error:", response.status_code, response.text[:500])
+                choice = response.json()["choices"][0]
+                content = choice["message"].get("content")
+                print("Groq OK; finish:", choice.get("finish_reason"), "; chars:", len(content or ""))
+                if content:
+                    return content
+            else:
+                print("Groq error:", response.status_code, response.text[:500])
         except Exception as e:
             print("Groq exception:", repr(e))
     # Try Ollama
