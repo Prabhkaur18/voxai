@@ -193,9 +193,9 @@ def _call_llm(prompt: str, system: str) -> str:
             )
             if response.status_code == 200:
                 return response.json()["choices"][0]["message"]["content"]
-        except Exception:
-            pass
-
+            print("Groq error:", response.status_code, response.text[:500])
+        except Exception as e:
+            print("Groq exception:", repr(e))
     # Try Ollama
     ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434")
     try:
