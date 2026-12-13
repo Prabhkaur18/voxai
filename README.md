@@ -1,170 +1,86 @@
-# 🌌 VoxAI — Voice-Controlled Local AI Agent
+# 🌌VoxAI: Voice-Controlled AI Agent
 
-A voice-controlled AI agent that transcribes speech, detects intent, and executes actions on your local machine — all through a beautiful Streamlit UI.
+A voice-controlled AI agent. You speak or upload audio, it transcribes the speech, works out what you want, and carries it out: writing code, creating files, summarising text or answering a question. Everything it creates is saved to a sandboxed `output/` folder.
 
-> Built as part of the Mem0 AI/ML & Generative AI Developer Intern Assignment.
+**Live demo:** https://voxaii.streamlit.app
+(Hosted on Streamlit Cloud's free tier, so the first load after a quiet period can take a moment.)
 
----
+- **Demo video:** https://youtu.be/apt9DX5mSoo?si=rwHeNUOIpiQ3VhYS
+- **Write-up:** [How I built a voice-controlled AI agent that listens, thinks and acts](https://medium.com/@prabhkaur1811/how-i-built-a-voice-controlled-ai-agent-that-listens-thinks-and-acts-5986aeb676ee)
 
-## 🎥 Demo Video
-https://youtu.be/apt9DX5mSoo?si=rwHeNUOIpiQ3VhYS ←  YouTube link
+Built for the Mem0 AI/ML & Generative AI Developer Intern assignment.
 
-## 📄 Technical Article
-(https://medium.com/@prabhkaur1811/how-i-built-a-voice-controlled-ai-agent-that-listens-thinks-and-acts-5986aeb676ee) ← article link
+## Features
 
----
+- **Audio input:** record with the microphone or upload a `.wav`, `.mp3` or `.mp4` file
+- **Speech-to-text:** Whisper (`whisper-large-v3`) through the Groq API
+- **Intent detection:** `gpt-oss-120b` on Groq decides what you asked for
+- **Actions:** create files, write code, summarise text, or just chat
+- **Compound commands:** several intents in one recording are detected and run together
+- **Sandboxed output:** all file operations are restricted to the `output/` folder
+- **Fallbacks:** if the LLM fails, it falls back to rule-based intent detection; if no Groq key is set, it falls back to local Whisper
 
-## ✨ Features
-
-- 🎤 **Audio Input** — Record via microphone OR upload `.wav` / `.mp3` / `.mp4`
-- 📝 **Speech-to-Text** — Groq Whisper API (fast, free tier)
-- 🧠 **Intent Detection** — Groq gpt-oss-120b
-- ⚡ **Tool Execution** — Create files, write code, summarize text, general chat
-- 🔀 **Compound Commands** — Handles multiple intents in one audio input
-- 🔒 **Sandboxed Output** — All file operations restricted to `output/` folder
-- 🌌 **Beautiful UI** — Animated galaxy background, mobile responsive
-
----
-
-## 🏗️ Architecture
+## How it works
 
 ```
-Audio Input (mic / upload)
-        ↓
-Speech-to-Text (Groq Whisper API)
-        ↓
-Intent Detection (Groq gpt-oss-120b)
-        ↓
-Tool Execution
-   ├── write_code   → generates code → saves to output/
-   ├── create_file  → creates file/folder in output/
-   ├── summarize    → summarizes text → saves to output/
-   └── general_chat → conversational response
-        ↓
-Streamlit UI (shows transcription, intent, action, output)
+Audio input (mic / upload)
+        |
+Speech-to-text (Groq Whisper)
+        |
+Intent detection (Groq gpt-oss-120b)
+        |
+Tool execution
+   |-- write_code    generates code and saves it to output/
+   |-- create_file   creates a file or folder in output/
+   |-- summarize     summarises text and saves it to output/
+   '-- general_chat  conversational answer
+        |
+Streamlit UI (transcription, detected intent, action taken, output)
 ```
 
-### File Structure
+### Project structure
+
 ```
 voxai/
-├── app.py           # Streamlit UI
-├── stt.py           # Speech-to-Text (Groq Whisper)
-├── intent.py        # # Intent detection (Groq gpt-oss-120b)
-├── tools.py         # Tool execution
-├── actions.py       # File operation helpers
-├── background.png   # UI background image
-├── requirements.txt
-├── .env.example
-└── output/          # All generated files saved here (sandboxed)
+|-- app.py            Streamlit UI
+|-- stt.py            speech-to-text (Groq Whisper, local Whisper fallback)
+|-- intent.py         intent detection (Groq gpt-oss-120b, rule-based fallback)
+|-- tools.py          tool execution
+|-- actions.py        file operation helpers
+|-- background.png    UI background image
+|-- requirements.txt
+|-- .env.example
+'-- output/           generated files are saved here (sandboxed)
 ```
 
----
+## Run it locally
 
-## 🛠️ Setup Instructions
-
-### 1. Clone the repository
 ```bash
 git clone https://github.com/Prabhkaur18/voxai.git
 cd voxai
-```
-
-### 2. Create a virtual environment
-```bash
 python -m venv venv
-
-# Windows
-venv\Scripts\activate
-
-# Mac/Linux
-source venv/bin/activate
-```
-
-### 3. Install dependencies
-```bash
+# Windows: venv\Scripts\activate    Mac/Linux: source venv/bin/activate
 pip install -r requirements.txt
-```
-
-### 4. Set up API keys
-```bash
-cp .env.example .env
-# Edit .env and add your GROQ_API_KEY
-```
-
-Get a free Groq API key at [console.groq.com](https://console.groq.com)
-
-### 5. Run the app
-```bash
+cp .env.example .env     # then add your GROQ_API_KEY to .env
 streamlit run app.py
 ```
 
-Open [http://localhost:8501](http://localhost:8501)
+Then open http://localhost:8501. You can get a free API key at [console.groq.com](https://console.groq.com).
 
----
+## Example commands
 
-## 🔑 API Keys
-
-### Groq (Free Tier)
-1. Sign up at [console.groq.com](https://console.groq.com)
-2. Create an API key
-3. Add to `.env`: `GROQ_API_KEY=your_key_here`
-
----
-
-## ⚙️ Hardware Workaround
-
-**Why Groq instead of local Whisper?**
-
-The assignment recommends using a HuggingFace model like `openai/whisper-large-v3` locally. However, running this model locally requires:
-- ~6-10GB of VRAM (GPU memory)
-- 30-120 seconds per audio clip on CPU
-- Large model download (~3GB)
-
-To ensure the app works on **any device** without GPU requirements, I used **Groq's Whisper API** instead. Groq runs the same `whisper-large-v3` model on custom LPU hardware, completing transcription in under 2 seconds with a generous free tier.
-
-**For local Whisper fallback:** If no `GROQ_API_KEY` is set, the system automatically falls back to local Whisper:
-```bash
-pip install openai-whisper
-```
-
-Similarly, for intent detection, **Groq's gpt-oss-120b** is used instead of a local Ollama model to ensure compatibility across all devices.
-
----
-
-## 🗣️ Example Commands
-
-| Voice Command | Intent | Action |
+| Say | Intent | What happens |
 |---|---|---|
-| *"Create a Python file with a retry function"* | `write_code + create_file` | Generates code → saves to `output/` |
-| *"Write a JavaScript sorting algorithm"* | `write_code` | Generates JS → saves to `output/` |
-| *"Create a file called notes.txt"* | `create_file` | Creates file in `output/` |
-| *"Summarize this: [text]"* | `summarize` | Summarizes → saves to `output/` |
-| *"What is machine learning?"* | `general_chat` | Conversational response |
+| "Create a Python file with a retry function" | `write_code` + `create_file` | Generates the code and saves it to `output/` |
+| "Write a JavaScript sorting algorithm" | `write_code` | Generates the JavaScript and saves it to `output/` |
+| "Create a file called notes.txt" | `create_file` | Creates the file in `output/` |
+| "Summarize this: ..." | `summarize` | Summarises the text and saves it to `output/` |
+| "What is machine learning?" | `general_chat` | Answers conversationally |
 
----
+## Why Groq instead of running Whisper locally
 
-## 🎁 Bonus Features Implemented
+The assignment suggests running a Hugging Face Whisper model locally. That needs roughly 6-10 GB of GPU memory, or 30-120 seconds per clip on CPU, plus a download of about 3 GB. To make the app work on any device, I used Groq's hosted `whisper-large-v3` and `gpt-oss-120b` instead. If no `GROQ_API_KEY` is set, speech-to-text falls back to local Whisper (`pip install openai-whisper`).
 
-- ✅ **Compound Commands** — Detects and executes multiple intents from one audio input
-- ✅ **Graceful Degradation** — Falls back to rule-based intent if LLM fails; falls back to local Whisper if no API key
-
----
-
-## 📦 Requirements
-
-```
-streamlit
-httpx
-python-dotenv
-```
-
----
-
-## 🚀 Deployed App
-
-[https://voxaii.streamlit.app](https://voxaii.streamlit.app)
-
----
-
-## 📄 License
+## License
 
 MIT
