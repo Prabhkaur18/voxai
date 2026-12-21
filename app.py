@@ -1,5 +1,10 @@
+import hashlib
 import html
+import io
 import os
+import re
+import uuid
+from pathlib import Path
 
 import streamlit as st
 from dotenv import load_dotenv
@@ -17,6 +22,7 @@ INTENT_LABELS = {
     "create_file": "Create a file",
     "summarize": "Summarize",
     "general_chat": "Answer a question",
+    "edit_last": "Change the last file",
 }
 
 st.html(r"""
@@ -76,42 +82,168 @@ footer { visibility: hidden; }
     .vx-block { min-height: 0; }
     .vx-block strong { margin-top: 0.5rem; }
 }
+
+.stForm { border: none !important; padding: 0 !important; }
+[data-testid="stTextArea"] textarea { background: #FBF8F3; border: 2px solid var(--ink); border-radius: 0; font-size: 1.05rem; }
+.stFormSubmitButton button, .stDownloadButton button, .stButton button {
+    border-radius: 0; border: 2px solid var(--ink); background: transparent; color: var(--ink); font-weight: 500;
+}
+.stFormSubmitButton button { background: var(--blue); border-color: var(--blue); color: #fff; }
+.stFormSubmitButton button:hover { background: var(--ink); border-color: var(--ink); color: #fff; }
+.stDownloadButton button { background: var(--ink); color: var(--paper); }
+.stDownloadButton button:hover { background: var(--blue); border-color: var(--blue); color: #fff; }
+.stFormSubmitButton button p, .stDownloadButton button p { color: #fff !important; }
+.stDownloadButton button p { color: var(--paper) !important; }
+.stDownloadButton button:hover p { color: #fff !important; }
+[data-testid="stExpander"] details { border-radius: 0; border: 1px solid rgba(20,20,20,0.25); background: transparent; }
+[data-testid="stToggle"] p { color: var(--muted); font-size: 0.92rem; }
+.vx-earlier-head { margin-top: 4rem; padding-top: 0.9rem; border-top: 2px solid var(--ink); font-size: 0.95rem; color: var(--muted); }
+.vx-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: baseline; padding: 1rem 0 0.4rem; border-bottom: 1px solid rgba(20,20,20,0.18); }
+.vx-row-said { font-family: 'Instrument Serif', serif; font-size: 1.45rem; line-height: 1.2; }
+.vx-row-meta { font-size: 0.9rem; color: var(--muted); white-space: nowrap; }
+[data-testid="stAudio"] { display: none; }
 </style>
 """)
+
+# ---------- Session state ----------
+ss = st.session_state
+ss.setdefault("history", [])
+ss.setdefault("seen", set())
+ss.setdefault("speak_id", None)
+ss.setdefault("session_dir", str(Path("output") / uuid.uuid4().hex[:12]))
+
+
+def strip_markdown(text: str) -> str:
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = re.sub(r"[*_`#>|]+", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+@st.cache_data(show_spinner=False, max_entries=64)
+def speech_mp3(text: str) -> bytes:
+    from gtts import gTTS
+    buf = io.BytesIO()
+    gTTS(text=text, lang="en").write_to_fp(buf)
+    return buf.getvalue()
+
+
+def run_request(text: str) -> None:
+    """Understand the request, act on it and add the result to the history."""
+    last = next((h for h in reversed(ss.history) if h.get("filename") and h.get("output")), None)
+    recent = "\n".join(f"User: {h['text']}\nVoxAI: {h['spoken']}" for h in ss.history[-3:])
+    with st.spinner("Working out what you want..."):
+        intent = detect_intent(text, previous_file=last["filename"] if last else None)
+    context = {"history": recent}
+    if last:
+        context.update(filename=last["filename"], language=last.get("language"), output=last["output"])
+    with st.spinner("Doing it..."):
+        result = execute_action(intent, text, context=context, out_dir=ss.session_dir)
+
+    intents = intent.get("intents") or [intent.get("intent", "general_chat")]
+    if "write_code" in intents and "create_file" in intents:
+        intents = [i for i in intents if i != "create_file"]
+    if "edit_last" in intents and not last:
+        intents = [i for i in intents if i != "edit_last"] or ["general_chat"]
+
+    files = []
+    for path in str(result.get("file_path") or "").split(","):
+        path = path.strip()
+        if path and os.path.isfile(path):
+            files.append((os.path.basename(path), Path(path).read_bytes()))
+
+    ok = bool(result.get("success"))
+    output = result.get("output")
+    is_chat = intents == ["general_chat"]
+    spoken = strip_markdown(str(output))[:600] if (ok and is_chat and output) else str(result.get("message", ""))
+
+    item = {
+        "id": uuid.uuid4().hex,
+        "text": text,
+        "understood": " + ".join(INTENT_LABELS.get(i, str(i)) for i in intents),
+        "ok": ok,
+        "message": str(result.get("message", "")),
+        "output": output,
+        "language": (result.get("language") or "text").lower(),
+        "files": files,
+        "filename": files[0][0] if files else None,
+        "spoken": spoken,
+    }
+    ss.history.append(item)
+    ss.speak_id = item["id"]
+
+
+def is_new(data: bytes) -> bool:
+    key = hashlib.sha1(data).hexdigest()
+    if key in ss.seen:
+        return False
+    ss.seen.add(key)
+    return True
+
 
 # ---------- Header ----------
 st.markdown(
     '<div class="vx-bar"><b>VoxAI</b><span>Speak. It acts.</span></div>',
     unsafe_allow_html=True,
 )
-
 hero = st.empty()
 
 # ---------- Input ----------
-tab_rec, tab_up = st.tabs(["Record", "Upload a file"])
-uploaded_file = None
+tab_rec, tab_type, tab_up = st.tabs(["Record", "Type", "Upload a file"])
+new_audio = None
+typed = None
 
 with tab_rec:
-    mic_file = st.audio_input("Press the mic and speak your request")
-    if mic_file:
-        uploaded_file = mic_file
+    mic = st.audio_input("Press the mic and speak your request")
+    if mic is not None:
+        data = mic.getvalue()
+        if is_new(data):
+            new_audio = ("recording.wav", data)
+
+with tab_type:
+    with st.form("type_form", clear_on_submit=True, border=False):
+        typed_text = st.text_area(
+            "Type your request", placeholder="Write a Python function that reverses a string",
+            height=110, label_visibility="collapsed",
+        )
+        if st.form_submit_button("Run request") and typed_text.strip():
+            typed = typed_text.strip()
 
 with tab_up:
-    file = st.file_uploader("WAV, MP3 or MP4", type=["wav", "mp3", "mp4"])
-    if file:
-        uploaded_file = file
+    up = st.file_uploader("WAV, MP3 or MP4", type=["wav", "mp3", "mp4"])
+    if up is not None:
+        data = up.getvalue()
+        if is_new(data):
+            new_audio = (up.name, data)
+
+speak = st.toggle("Speak replies out loud", value=True)
+
+# ---------- Run a new request ----------
+if new_audio:
+    os.makedirs(ss.session_dir, exist_ok=True)
+    audio_path = os.path.join(ss.session_dir, os.path.basename(new_audio[0]))
+    with open(audio_path, "wb") as f:
+        f.write(new_audio[1])
+    with st.spinner("Listening..."):
+        heard = transcribe_audio(audio_path)
+    if heard.startswith("["):
+        st.error(heard.strip("[]"))
+    else:
+        run_request(heard)
+elif typed:
+    run_request(typed)
 
 # ---------- Empty state ----------
-if uploaded_file is None:
+if not ss.history:
     hero.markdown(
         '<div class="vx-hero">Say it.<br><em>VoxAI</em> does it.</div>'
-        '<div class="vx-sub">Speak a request. VoxAI writes the code, creates the file, '
-        'or summarizes the text, and shows you exactly what it did.</div>',
+        '<div class="vx-sub">Speak or type a request. VoxAI writes the code, creates the file, '
+        'or summarizes the text, and shows you exactly what it did. Then ask for changes '
+        'like “now add comments”.</div>',
         unsafe_allow_html=True,
     )
     examples = [
         "Write a Python function that checks if a number is prime.",
-        "Create a file called notes.txt.",
+        "Now add comments to it.",
         "Summarize this: machine learning lets computers learn from data.",
     ]
     st.markdown(
@@ -121,48 +253,62 @@ if uploaded_file is None:
         unsafe_allow_html=True,
     )
 
-# ---------- Pipeline ----------
+# ---------- Latest result ----------
 else:
-    os.makedirs("output", exist_ok=True)
-    file_path = os.path.join("output", uploaded_file.name)
-    with open(file_path, "wb") as f:
-        f.write(uploaded_file.read())
+    cur = ss.history[-1]
+    st.markdown(f'<div class="vx-said">“{html.escape(cur["text"])}”</div>', unsafe_allow_html=True)
 
-    with st.spinner("Listening..."):
-        text = transcribe_audio(file_path)
-    st.markdown(f'<div class="vx-said">“{html.escape(text)}”</div>', unsafe_allow_html=True)
-
-    with st.spinner("Working out what you want..."):
-        intent = detect_intent(text)
-    intents = intent.get("intents") or [intent.get("intent", "general_chat")]
-    understood = " + ".join(INTENT_LABELS.get(i, str(i)) for i in intents)
-
-    with st.spinner("Doing it..."):
-        result = execute_action(intent, text)
-    ok = bool(result.get("success"))
-    saved = result.get("file_path")
-    if not ok:
+    words = len(cur["text"].split())
+    if not cur["ok"]:
         done = "Didn't work"
-    elif saved:
-        done = ", ".join(os.path.basename(p.strip()) for p in str(saved).split(","))
+    elif cur["files"]:
+        done = ", ".join(name for name, _ in cur["files"])
     else:
         done = "Answered"
-
-    words = len(text.split())
     st.markdown(
         '<div class="vx-blocks">'
         f'<div class="vx-block vx-b1"><span>Heard</span><strong>{words} word{"s" if words != 1 else ""}</strong></div>'
-        f'<div class="vx-block vx-b2"><span>Understood</span><strong>{html.escape(understood)}</strong></div>'
-        f'<div class="vx-block vx-b3{"" if ok else " fail"}"><span>{"Done" if ok else "Failed"}</span><strong>{html.escape(done)}</strong></div>'
+        f'<div class="vx-block vx-b2"><span>Understood</span><strong>{html.escape(cur["understood"])}</strong></div>'
+        f'<div class="vx-block vx-b3{"" if cur["ok"] else " fail"}"><span>{"Done" if cur["ok"] else "Failed"}</span><strong>{html.escape(done)}</strong></div>'
         "</div>"
-        f'<div class="vx-msg">{html.escape(str(result.get("message", "")))}</div>',
+        f'<div class="vx-msg">{html.escape(cur["message"])}</div>',
         unsafe_allow_html=True,
     )
 
-    output = result.get("output")
-    if output:
-        lang = (result.get("language") or "text").lower()
-        if lang in ("text", "markdown", "plain"):
-            st.markdown(f'<div class="vx-text">{html.escape(str(output))}</div>', unsafe_allow_html=True)
+    if speak and ss.speak_id == cur["id"] and cur["spoken"]:
+        try:
+            st.audio(speech_mp3(cur["spoken"]), format="audio/mp3", autoplay=True)
+        except Exception as e:
+            print("TTS error:", repr(e))
+    ss.speak_id = None
+
+    for name, data in cur["files"]:
+        st.download_button(f"Download {name}", data=data, file_name=name, key=f"dl-{cur['id']}-{name}")
+
+    if cur["output"]:
+        if cur["language"] in ("text", "markdown", "plain"):
+            st.markdown(f'<div class="vx-text">{html.escape(str(cur["output"]))}</div>', unsafe_allow_html=True)
         else:
-            st.code(output, language=lang)
+            st.code(cur["output"], language=cur["language"])
+
+    # ---------- History ----------
+    earlier = ss.history[:-1]
+    if earlier:
+        st.markdown(f'<div class="vx-earlier-head">Earlier in this session ({len(earlier)})</div>', unsafe_allow_html=True)
+        for item in reversed(earlier):
+            meta = item["understood"] if item["ok"] else "Failed"
+            st.markdown(
+                f'<div class="vx-row"><div class="vx-row-said">“{html.escape(item["text"])}”</div>'
+                f'<div class="vx-row-meta">{html.escape(meta)}</div></div>',
+                unsafe_allow_html=True,
+            )
+            with st.expander("Show result"):
+                st.markdown(html.escape(item["message"]))
+                for name, data in item["files"]:
+                    st.download_button(f"Download {name}", data=data, file_name=name, key=f"dl-{item['id']}-{name}")
+                if item["output"]:
+                    st.code(item["output"], language=item["language"] if item["language"] not in ("plain", "markdown") else "text")
+
+        if st.button("Clear history"):
+            ss.history = []
+            st.rerun()

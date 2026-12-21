@@ -16,22 +16,33 @@ OUTPUT_DIR = Path("output")
 OUTPUT_DIR.mkdir(exist_ok=True)
 
 
-def execute_action(intent_result: dict, transcription: str) -> dict:
+def execute_action(intent_result: dict, transcription: str, context: dict = None, out_dir=None) -> dict:
     """
     Route to the correct tool based on intent.
     Supports multitask — executes ALL detected intents.
+    context: the previous result ({"filename", "language", "output", "history"}) for follow-ups.
+    out_dir: folder to write files to (one per user session).
     """
-    intents = intent_result.get("intents", [intent_result.get("intent", "general_chat")])
-    details = intent_result.get("details", {})
+    out_dir = Path(out_dir) if out_dir else OUTPUT_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    context = context or {}
+    intents = intent_result.get("intents") or [intent_result.get("intent", "general_chat")]
+    details = intent_result.get("details") or {}
+
+    # Writing code already creates the file; running create_file too would overwrite the code
+    if "write_code" in intents and "create_file" in intents:
+        intents = [i for i in intents if i != "create_file"]
+    if "edit_last" in intents:
+        intents = ["edit_last"] if context.get("output") else [i for i in intents if i != "edit_last"] or ["general_chat"]
 
     # Single intent
     if len(intents) == 1:
-        return _route(intents[0], details, transcription)
+        return _route(intents[0], details, transcription, context, out_dir)
 
     # Multitask — run all intents and combine results
     results = []
     for intent in intents:
-        result = _route(intent, details, transcription)
+        result = _route(intent, details, transcription, context, out_dir)
         results.append(result)
 
     # Combine all results into one
@@ -51,21 +62,23 @@ def execute_action(intent_result: dict, transcription: str) -> dict:
     }
 
 
-def _route(intent: str, details: dict, transcription: str) -> dict:
+def _route(intent: str, details: dict, transcription: str, context: dict, out_dir: Path) -> dict:
     """Route a single intent to its handler."""
     if intent == "write_code":
-        return _handle_write_code(details, transcription)
+        return _handle_write_code(details, transcription, out_dir)
     elif intent == "create_file":
-        return _handle_create_file(details, transcription)
+        return _handle_create_file(details, transcription, out_dir)
     elif intent == "summarize":
-        return _handle_summarize(details, transcription)
+        return _handle_summarize(details, transcription, out_dir)
+    elif intent == "edit_last":
+        return _handle_edit_last(transcription, context, out_dir)
     else:
-        return _handle_chat(transcription)
+        return _handle_chat(transcription, context)
 
 
 # ─── Handlers ────────────────────────────────────────────────────────────────
 
-def _handle_write_code(details: dict, transcription: str) -> dict:
+def _handle_write_code(details: dict, transcription: str, out_dir: Path) -> dict:
     """Generate code and save to output/ folder."""
     language = details.get("language") or "python"
     filename = details.get("filename") or _generate_filename(language)
@@ -84,7 +97,7 @@ def _handle_write_code(details: dict, transcription: str) -> dict:
     # Generate code
     code = _generate_code(description, language)
 
-    file_path = OUTPUT_DIR / filename
+    file_path = out_dir / filename
     file_path.write_text(code)
 
     return {
@@ -93,11 +106,12 @@ def _handle_write_code(details: dict, transcription: str) -> dict:
         "message": f"Wrote the {language.capitalize()} code and saved it as {filename}.",
         "output": code,
         "file_path": str(file_path),
+        "filename": file_path.name,
         "language": language,
     }
 
 
-def _handle_create_file(details: dict, transcription: str) -> dict:
+def _handle_create_file(details: dict, transcription: str, out_dir: Path) -> dict:
     """Create a new file or folder in output/."""
     filename = details.get("filename") or "new_file.txt"
     filename = _safe_filename(filename)
@@ -107,7 +121,7 @@ def _handle_create_file(details: dict, transcription: str) -> dict:
     text = transcription.lower()
     if "folder" in text or "directory" in text:
         folder_name = _extract_name(text, "folder") or filename.replace(".txt", "")
-        folder_path = OUTPUT_DIR / folder_name
+        folder_path = out_dir / folder_name
         folder_path.mkdir(parents=True, exist_ok=True)
         return {
             "success": True,
@@ -124,7 +138,7 @@ def _handle_create_file(details: dict, transcription: str) -> dict:
         content += f"# Purpose: {content_hint}\n\n"
     content += "# Add your content here\n"
 
-    file_path = OUTPUT_DIR / filename
+    file_path = out_dir / filename
     file_path.write_text(content)
 
     return {
@@ -133,11 +147,12 @@ def _handle_create_file(details: dict, transcription: str) -> dict:
         "message": f"Created the file {filename}.",
         "output": content,
         "file_path": str(file_path),
+        "filename": file_path.name,
         "language": "text",
     }
 
 
-def _handle_summarize(details: dict, transcription: str) -> dict:
+def _handle_summarize(details: dict, transcription: str, out_dir: Path) -> dict:
     """Summarize the provided text using LLM."""
     content = details.get("content_hint") or transcription
     summary = _generate_summary(content)
@@ -145,7 +160,7 @@ def _handle_summarize(details: dict, transcription: str) -> dict:
     # Save summary to output
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"summary_{ts}.txt"
-    file_path = OUTPUT_DIR / filename
+    file_path = out_dir / filename
     file_path.write_text(f"SUMMARY\n{'='*40}\n{summary}\n\nORIGINAL\n{'='*40}\n{content}")
 
     return {
@@ -154,13 +169,45 @@ def _handle_summarize(details: dict, transcription: str) -> dict:
         "message": f"Summarized the text and saved it as {filename}.",
         "output": summary,
         "file_path": str(file_path),
+        "filename": file_path.name,
         "language": "text",
     }
 
 
-def _handle_chat(transcription: str) -> dict:
+def _handle_edit_last(transcription: str, context: dict, out_dir: Path) -> dict:
+    """Change the file made by the previous request (follow-up like 'now add comments')."""
+    filename = context.get("filename") or "edited.txt"
+    language = context.get("language") or "text"
+    previous = context.get("output") or ""
+    system = (
+        f"You edit an existing {language} file. Apply the user's change and return ONLY the full "
+        "updated file, with no explanation and no markdown fences."
+    )
+    prompt = f"Current {filename}:\n{previous}\n\nChange requested: {transcription}"
+    updated = _call_llm(prompt, system)
+    if not updated:
+        return {
+            "success": False, "action": "edit_last",
+            "message": f"Couldn't update {filename}. The AI service didn't respond, so try again.",
+            "output": None, "file_path": None, "language": language,
+        }
+    updated = re.sub(r"```\w*\n?", "", updated).strip()
+    file_path = out_dir / _safe_filename(filename)
+    file_path.write_text(updated)
+    return {
+        "success": True,
+        "action": "edit_last",
+        "message": f"Updated {file_path.name}.",
+        "output": updated,
+        "file_path": str(file_path),
+        "filename": file_path.name,
+        "language": language,
+    }
+
+
+def _handle_chat(transcription: str, context: dict = None) -> dict:
     """Handle general chat responses."""
-    response = _chat_response(transcription)
+    response = _chat_response(transcription, (context or {}).get("history", ""))
     return {
         "success": True,
         "action": "general_chat",
@@ -248,10 +295,11 @@ def _generate_summary(text: str) -> str:
     return text[:200] + ("..." if len(text) > 200 else "")
 
 
-def _chat_response(text: str) -> str:
+def _chat_response(text: str, history: str = "") -> str:
     """Generate a conversational response."""
-    system = "You are a helpful voice assistant. Give a concise, friendly response."
-    result = _call_llm(text, system)
+    system = "You are a helpful voice assistant. Give a concise, friendly response in plain sentences, without markdown."
+    prompt = f"Earlier in this conversation:\n{history}\n\nUser: {text}" if history else text
+    result = _call_llm(prompt, system)
     if result:
         return result
     return f"I heard: \"{text}\". I'm ready to help — try asking me to create a file or write some code!"

@@ -14,7 +14,7 @@ INTENT_SYSTEM_PROMPT = """You are an intent classifier for a voice-controlled fi
 
 Analyze the user's transcribed speech and return a JSON object with:
 {
-  "intent": "<primary intent: create_file, write_code, summarize, general_chat>",
+  "intent": "<primary intent: create_file, write_code, summarize, edit_last, general_chat>",
   "intents": ["<list of ALL intents detected, e.g. write_code and create_file together>"],
   "details": {
     "filename": "<suggested filename if applicable, else null>",
@@ -28,6 +28,8 @@ Intent definitions:
 - create_file: User wants to create a new file or folder
 - write_code: User wants code written and saved to a file
 - summarize: User wants text/content summarized
+- edit_last: User wants to change, fix, extend or rewrite the file from their previous request
+  (e.g. "now add comments", "make it faster", "add error handling to that"). Only use this when a previous file is given.
 - general_chat: Anything else
 
 Rules:
@@ -39,24 +41,29 @@ Rules:
 """
 
 
-def detect_intent(transcription: str) -> dict:
+def detect_intent(transcription: str, previous_file: str = None) -> dict:
     """
     Detect intent from transcribed text.
+    previous_file: name of the file made by the last request, so follow-ups can edit it.
     Tries Groq first, then Ollama, then rule-based fallback.
     """
     api_key = os.getenv("GROQ_API_KEY", "")
 
     if api_key:
-        return _detect_with_claude(transcription, api_key)
+        message = transcription
+        if previous_file:
+            message = f"(Previous file: {previous_file})\nUser said: {transcription}"
+        result = _detect_with_claude(message, api_key, transcription, previous_file)
+        return result
 
     ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434")
     if _check_ollama(ollama_url):
         return _detect_with_ollama(transcription, ollama_url)
 
-    return _rule_based_fallback(transcription)
+    return _rule_based_fallback(transcription, previous_file)
 
 
-def _detect_with_claude(transcription: str, api_key: str) -> dict:
+def _detect_with_claude(transcription: str, api_key: str, raw_text: str = None, previous_file: str = None) -> dict:
     """Use Groq API for intent detection."""
     try:
         response = httpx.post(
@@ -78,7 +85,7 @@ def _detect_with_claude(transcription: str, api_key: str) -> dict:
         else:
             raise Exception(f"Groq API error: {response.status_code}")
     except Exception:
-        return _rule_based_fallback(transcription)
+        return _rule_based_fallback(raw_text or transcription, previous_file)
 
 
 def _check_ollama(base_url: str) -> bool:
@@ -113,9 +120,19 @@ def _detect_with_ollama(transcription: str, base_url: str) -> dict:
     return _rule_based_fallback(transcription)
 
 
-def _rule_based_fallback(transcription: str) -> dict:
+def _rule_based_fallback(transcription: str, previous_file: str = None) -> dict:
     """Simple keyword-based intent detection as last resort."""
     text = transcription.lower()
+
+    followup_keywords = ["now ", " it", " that", "add comments", "make it", "change it", "fix it", "update it", "rename"]
+    if previous_file and any(k in f" {text}" for k in followup_keywords) and not any(
+        k in text for k in ["new file", "create a file", "summarize"]
+    ):
+        return {
+            "intent": "edit_last",
+            "intents": ["edit_last"],
+            "details": {"filename": previous_file, "language": None, "description": transcription, "content_hint": None},
+        }
 
     code_keywords = ["code", "function", "script", "program", "write a", "implement", "class", "def ", "python", "javascript", "java ", "c++"]
     file_keywords = ["create a file", "make a file", "new file", "create folder", "make folder"]
@@ -143,7 +160,7 @@ def _rule_based_fallback(transcription: str) -> dict:
         "intent": detected_intents[0],
         "intents": detected_intents,
         "details": {
-            "filename": f"output.{language or 'py'}" if "write_code" in detected_intents else "new_file.txt",
+            "filename": "output." + {"python": "py", "javascript": "js", "typescript": "ts", "java": "java", "c++": "cpp", "go": "go", "rust": "rs", "ruby": "rb", "php": "php", "bash": "sh"}.get(language or "python", "txt") if "write_code" in detected_intents else "new_file.txt",
             "language": language,
             "description": transcription,
             "content_hint": transcription,
