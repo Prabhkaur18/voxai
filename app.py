@@ -15,7 +15,16 @@ from tools import execute_action
 
 load_dotenv()
 
-st.set_page_config(page_title="VoxAI", page_icon=":material/graphic_eq:", layout="centered")
+LOGO_SVG = (
+    '<svg class="vx-logo" viewBox="0 0 90 90" aria-hidden="true">'
+    '<rect width="90" height="90" fill="#FFD23F"/>'
+    '<rect x="15" y="18" width="7" height="14" fill="#141414"/><rect x="26" y="24" width="7" height="22" fill="#141414"/>'
+    '<rect x="37" y="32" width="7" height="34" fill="#1F3BFF"/><rect x="48" y="32" width="7" height="34" fill="#1F3BFF"/>'
+    '<rect x="59" y="24" width="7" height="22" fill="#141414"/><rect x="70" y="18" width="7" height="14" fill="#141414"/>'
+    "</svg>"
+)
+
+st.set_page_config(page_title="VoxAI", page_icon=str(Path(__file__).parent / "assets" / "logo.png"), layout="centered")
 
 INTENT_LABELS = {
     "write_code": "Write code",
@@ -41,7 +50,9 @@ header[data-testid="stHeader"] { background: transparent; }
 footer { visibility: hidden; }
 .block-container { max-width: 980px; padding-top: 2.2rem; padding-bottom: 5rem; }
 
-.vx-bar { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 0.9rem; border-bottom: 2px solid var(--ink); font-size: 0.95rem; }
+.vx-bar { display: flex; justify-content: space-between; align-items: center; padding-bottom: 0.9rem; border-bottom: 2px solid var(--ink); font-size: 0.95rem; }
+.vx-brand { display: flex; align-items: center; gap: 10px; }
+.vx-logo { width: 28px; height: 28px; display: block; }
 .vx-bar b { font-weight: 600; font-size: 1.15rem; letter-spacing: -0.01em; }
 .vx-hero { font-family: 'Instrument Serif', serif; font-size: clamp(3rem, 8vw, 6.2rem); line-height: 0.95; letter-spacing: -0.02em; margin: 2.6rem 0 1.2rem; }
 .vx-hero em { font-style: italic; }
@@ -192,7 +203,7 @@ def is_new(data: bytes) -> bool:
 
 # ---------- Header ----------
 st.markdown(
-    '<div class="vx-bar"><b>VoxAI</b><span>Speak. It acts.</span></div>',
+    f'<div class="vx-bar"><b class="vx-brand">{LOGO_SVG}VoxAI</b><span>Speak. It acts.</span></div>',
     unsafe_allow_html=True,
 )
 hero = st.empty()
