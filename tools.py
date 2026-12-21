@@ -82,22 +82,25 @@ def _route(intent: str, details: dict, transcription: str, context: dict, out_di
 def _handle_write_code(details: dict, transcription: str, out_dir: Path) -> dict:
     """Generate code and save to output/ folder."""
     language = details.get("language") or "python"
-    filename = details.get("filename") or _generate_filename(language)
     description = details.get("description") or transcription
 
-    # Sanitize filename
-    filename = _safe_filename(filename)
+    # Generate code
+    code, explanation = _generate_code(description, language)
+
+    # Name the file: the suggested name, else the first function/class in the code, else "code"
     ext_map = {
         "python": "py", "javascript": "js", "typescript": "ts",
         "java": "java", "go": "go", "rust": "rs", "ruby": "rb",
         "php": "php", "bash": "sh", "c++": "cpp", "c": "c",
     }
+    filename = details.get("filename")
+    if not filename:
+        m = re.search(r"\b(?:def|class|function|func|fn)\s+([A-Za-z_]\w*)", code)
+        filename = m.group(1) if m else _generate_filename(language)
+    filename = _safe_filename(filename)
     if "." not in filename:
         filename += f".{ext_map.get(language, 'py')}"
     filename = _simple_name(filename, out_dir)
-
-    # Generate code
-    code, explanation = _generate_code(description, language)
 
     file_path = out_dir / filename
     file_path.write_text(code)
