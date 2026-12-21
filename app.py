@@ -96,6 +96,10 @@ footer { visibility: hidden; }
 .stDownloadButton button p { color: var(--paper) !important; }
 .stDownloadButton button:hover p { color: #fff !important; }
 [data-testid="stExpander"] details { border-radius: 0; border: 1px solid rgba(20,20,20,0.25); background: transparent; }
+.st-key-vxtext [data-testid="stCode"] pre, .st-key-vxtext [data-testid="stCode"] code {
+    font-family: 'Archivo', system-ui, sans-serif !important; font-size: 1.05rem !important; line-height: 1.65 !important; color: var(--ink) !important;
+}
+.st-key-vxtext [data-testid="stCode"] pre { padding: 1.2rem 3rem 1.2rem 1.4rem !important; }
 [data-testid="stToggle"] p { color: var(--muted); font-size: 0.92rem; }
 .vx-earlier-head { margin-top: 4rem; padding-top: 0.9rem; border-top: 2px solid var(--ink); font-size: 0.95rem; color: var(--muted); }
 .vx-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: baseline; padding: 1rem 0 0.4rem; border-bottom: 1px solid rgba(20,20,20,0.18); }
@@ -287,7 +291,8 @@ else:
 
     if cur["output"]:
         if cur["language"] in ("text", "markdown", "plain"):
-            st.markdown(f'<div class="vx-text">{html.escape(str(cur["output"]))}</div>', unsafe_allow_html=True)
+            with st.container(key="vxtext"):
+                st.code(str(cur["output"]), language=None, wrap_lines=True)
         else:
             st.code(cur["output"], language=cur["language"])
 
@@ -307,7 +312,8 @@ else:
                 for name, data in item["files"]:
                     st.download_button(f"Download {name}", data=data, file_name=name, key=f"dl-{item['id']}-{name}")
                 if item["output"]:
-                    st.code(item["output"], language=item["language"] if item["language"] not in ("plain", "markdown") else "text")
+                    is_text = item["language"] in ("text", "plain", "markdown")
+                    st.code(str(item["output"]), language=None if is_text else item["language"], wrap_lines=is_text)
 
         if st.button("Clear history"):
             ss.history = []

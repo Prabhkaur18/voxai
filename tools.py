@@ -93,6 +93,7 @@ def _handle_write_code(details: dict, transcription: str, out_dir: Path) -> dict
     }
     if "." not in filename:
         filename += f".{ext_map.get(language, 'py')}"
+    filename = _simple_name(filename, out_dir)
 
     # Generate code
     code = _generate_code(description, language)
@@ -113,14 +114,14 @@ def _handle_write_code(details: dict, transcription: str, out_dir: Path) -> dict
 
 def _handle_create_file(details: dict, transcription: str, out_dir: Path) -> dict:
     """Create a new file or folder in output/."""
-    filename = details.get("filename") or "new_file.txt"
-    filename = _safe_filename(filename)
+    filename = details.get("filename") or "notes.txt"
+    filename = _simple_name(_safe_filename(filename), out_dir)
     content_hint = details.get("content_hint") or ""
 
     # Check if it's a folder request
     text = transcription.lower()
     if "folder" in text or "directory" in text:
-        folder_name = _extract_name(text, "folder") or filename.replace(".txt", "")
+        folder_name = _simple_name(_extract_name(text, "folder") or filename.rpartition(".")[0] or "folder", out_dir)
         folder_path = out_dir / folder_name
         folder_path.mkdir(parents=True, exist_ok=True)
         return {
@@ -158,8 +159,7 @@ def _handle_summarize(details: dict, transcription: str, out_dir: Path) -> dict:
     summary = _generate_summary(content)
 
     # Save summary to output
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"summary_{ts}.txt"
+    filename = _simple_name("summary.txt", out_dir)
     file_path = out_dir / filename
     file_path.write_text(f"SUMMARY\n{'='*40}\n{summary}\n\nORIGINAL\n{'='*40}\n{content}")
 
@@ -315,10 +315,26 @@ def _safe_filename(name: str) -> str:
 
 
 def _generate_filename(language: str) -> str:
-    ts = datetime.now().strftime("%H%M%S")
     ext_map = {"python": "py", "javascript": "js", "typescript": "ts"}
     ext = ext_map.get(language, language[:2] if language else "py")
-    return f"code_{ts}.{ext}"
+    return f"code.{ext}"
+
+
+def _simple_name(name: str, out_dir: Path) -> str:
+    """Short, readable file name with no dashes or underscores: 'prime_checker.py' -> 'primeChecker.py'.
+    Adds a number if the name is already used in this session (summary.txt, summary2.txt...)."""
+    stem, dot, ext = name.rpartition(".")
+    if not dot:
+        stem, ext = name, ""
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", stem) if w]
+    stem = (words[0].lower() + "".join(w.capitalize() for w in words[1:])) if words else "file"
+    ext = re.sub(r"[^A-Za-z0-9]", "", ext).lower()
+    candidate = f"{stem}.{ext}" if ext else stem
+    n = 2
+    while (out_dir / candidate).exists():
+        candidate = f"{stem}{n}.{ext}" if ext else f"{stem}{n}"
+        n += 1
+    return candidate
 
 
 def _extract_name(text: str, kind: str) -> str:

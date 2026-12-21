@@ -17,7 +17,7 @@ Analyze the user's transcribed speech and return a JSON object with:
   "intent": "<primary intent: create_file, write_code, summarize, edit_last, general_chat>",
   "intents": ["<list of ALL intents detected, e.g. write_code and create_file together>"],
   "details": {
-    "filename": "<suggested filename if applicable, else null>",
+    "filename": "<short simple filename like prime.py or notes.txt: one or two words, no dashes, underscores or spaces; else null>",
     "language": "<programming language if write_code, else null>",
     "description": "<brief description of what to create/do>",
     "content_hint": "<what content/topic to use, if mentioned>"
