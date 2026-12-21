@@ -59,6 +59,7 @@ def execute_action(intent_result: dict, transcription: str, context: dict = None
         "output": combined_output,
         "file_path": ", ".join(combined_files) if combined_files else None,
         "language": results[0].get("language", "text"),
+        "explanation": "\n".join(r.get("explanation", "") for r in results if r.get("explanation")),
     }
 
 
@@ -96,7 +97,7 @@ def _handle_write_code(details: dict, transcription: str, out_dir: Path) -> dict
     filename = _simple_name(filename, out_dir)
 
     # Generate code
-    code = _generate_code(description, language)
+    code, explanation = _generate_code(description, language)
 
     file_path = out_dir / filename
     file_path.write_text(code)
@@ -106,6 +107,7 @@ def _handle_write_code(details: dict, transcription: str, out_dir: Path) -> dict
         "action": "write_code → save_file",
         "message": f"Wrote the {language.capitalize()} code and saved it as {filename}.",
         "output": code,
+        "explanation": explanation,
         "file_path": str(file_path),
         "filename": file_path.name,
         "language": language,
@@ -180,8 +182,9 @@ def _handle_edit_last(transcription: str, context: dict, out_dir: Path) -> dict:
     language = context.get("language") or "text"
     previous = context.get("output") or ""
     system = (
-        f"You edit an existing {language} file. Apply the user's change and return ONLY the full "
-        "updated file, with no explanation and no markdown fences."
+        f"You edit an existing {language} file. Apply the user's change. {CODE_STYLE} "
+        f"Reply with the full updated file only (no markdown fences), then a line containing exactly {EXPLAIN_MARK}, "
+        "then 1 to 3 short bullet points in plain English saying what you changed."
     )
     prompt = f"Current {filename}:\n{previous}\n\nChange requested: {transcription}"
     updated = _call_llm(prompt, system)
@@ -191,7 +194,7 @@ def _handle_edit_last(transcription: str, context: dict, out_dir: Path) -> dict:
             "message": f"Couldn't update {filename}. The AI service didn't respond, so try again.",
             "output": None, "file_path": None, "language": language,
         }
-    updated = re.sub(r"```\w*\n?", "", updated).strip()
+    updated, explanation = _split_explanation(updated)
     file_path = out_dir / _safe_filename(filename)
     file_path.write_text(updated)
     return {
@@ -199,6 +202,7 @@ def _handle_edit_last(transcription: str, context: dict, out_dir: Path) -> dict:
         "action": "edit_last",
         "message": f"Updated {file_path.name}.",
         "output": updated,
+        "explanation": explanation,
         "file_path": str(file_path),
         "filename": file_path.name,
         "language": language,
@@ -267,22 +271,39 @@ def _call_llm(prompt: str, system: str) -> str:
     return None
 
 
-def _generate_code(description: str, language: str) -> str:
-    """Generate code using LLM or template."""
-    system = f"You are an expert {language} programmer. Write clean, well-commented code. Return ONLY the code, no explanation or markdown fences."
+EXPLAIN_MARK = "===EXPLANATION==="
+
+CODE_STYLE = (
+    "Write clean, idiomatic code. Use a one-line docstring per function and add a comment only where "
+    "the code is not obvious; never comment what a line plainly does."
+)
+
+
+def _split_explanation(text: str) -> tuple:
+    """Split an LLM reply into (code, explanation) at EXPLAIN_MARK."""
+    code, _, explanation = text.partition(EXPLAIN_MARK)
+    code = re.sub(r"```\w*\n?", "", code).strip()
+    return code, explanation.strip()
+
+
+def _generate_code(description: str, language: str) -> tuple:
+    """Generate code using LLM or template. Returns (code, explanation)."""
+    system = (
+        f"You are an expert {language} programmer. {CODE_STYLE} "
+        f"Reply with the code only (no markdown fences), then a line containing exactly {EXPLAIN_MARK}, "
+        "then 2 to 4 short bullet points in plain English explaining how the code works."
+    )
     result = _call_llm(f"Write {language} code for: {description}", system)
 
     if result:
-        # Strip markdown fences if present
-        result = re.sub(r"```\w*\n?", "", result).strip()
-        return result
+        return _split_explanation(result)
 
     # Template fallback
     templates = {
         "python": f'"""\\n{description}\\n"""\n\ndef main():\n    # TODO: implement\n    print("Hello from voice agent!")\n\nif __name__ == "__main__":\n    main()\n',
         "javascript": f'// {description}\n\nfunction main() {{\n  // TODO: implement\n  console.log("Hello from voice agent!");\n}}\n\nmain();\n',
     }
-    return templates.get(language, f"# {description}\n# TODO: implement\n")
+    return templates.get(language, f"# {description}\n# TODO: implement\n"), ""
 
 
 def _generate_summary(text: str) -> str:

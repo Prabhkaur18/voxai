@@ -100,6 +100,10 @@ footer { visibility: hidden; }
     font-family: 'Archivo', system-ui, sans-serif !important; font-size: 1.05rem !important; line-height: 1.65 !important; color: var(--ink) !important;
 }
 .st-key-vxtext [data-testid="stCode"] pre { padding: 1.2rem 3rem 1.2rem 1.4rem !important; }
+.st-key-vxnote { background: var(--yellow); padding: 1.1rem 1.3rem 0.6rem; }
+.st-key-vxnote p, .st-key-vxnote li { font-size: 0.98rem; line-height: 1.55; color: var(--ink); }
+.st-key-vxnote code { background: rgba(20,20,20,0.1); color: var(--ink); }
+.vx-note-head { font-family: 'Instrument Serif', serif; font-size: 1.6rem; line-height: 1.1; margin-bottom: 0.4rem; }
 [data-testid="stToggle"] p { color: var(--muted); font-size: 0.92rem; }
 .vx-earlier-head { margin-top: 4rem; padding-top: 0.9rem; border-top: 2px solid var(--ink); font-size: 0.95rem; color: var(--muted); }
 .vx-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: baseline; padding: 1rem 0 0.4rem; border-bottom: 1px solid rgba(20,20,20,0.18); }
@@ -168,6 +172,8 @@ def run_request(text: str) -> None:
         "message": str(result.get("message", "")),
         "output": output,
         "language": (result.get("language") or "text").lower(),
+        "explanation": str(result.get("explanation") or "").strip(),
+        "is_edit": "edit_last" in intents,
         "files": files,
         "filename": files[0][0] if files else None,
         "spoken": spoken,
@@ -293,6 +299,14 @@ else:
         if cur["language"] in ("text", "markdown", "plain"):
             with st.container(key="vxtext"):
                 st.code(str(cur["output"]), language=None, wrap_lines=True)
+        elif cur.get("explanation"):
+            col_code, col_note = st.columns([3, 2], gap="medium")
+            with col_code:
+                st.code(cur["output"], language=cur["language"])
+            with col_note:
+                with st.container(key="vxnote"):
+                    st.markdown(f'<div class="vx-note-head">{"What changed" if cur.get("is_edit") else "How it works"}</div>', unsafe_allow_html=True)
+                    st.markdown(cur["explanation"])
         else:
             st.code(cur["output"], language=cur["language"])
 
@@ -311,6 +325,8 @@ else:
                 st.markdown(html.escape(item["message"]))
                 for name, data in item["files"]:
                     st.download_button(f"Download {name}", data=data, file_name=name, key=f"dl-{item['id']}-{name}")
+                if item.get("explanation"):
+                    st.markdown(item["explanation"])
                 if item["output"]:
                     is_text = item["language"] in ("text", "plain", "markdown")
                     st.code(str(item["output"]), language=None if is_text else item["language"], wrap_lines=is_text)
