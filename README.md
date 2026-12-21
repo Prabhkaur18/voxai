@@ -7,6 +7,10 @@ A voice-controlled AI agent. You speak, type or upload audio; it transcribes the
 
 **Write-up:** [How I built a voice-controlled AI agent that listens, thinks and acts](https://medium.com/@prabhkaur1811/how-i-built-a-voice-controlled-ai-agent-that-listens-thinks-and-acts-5986aeb676ee)
 
+![VoxAI home screen](docs/home.jpg)
+
+![A VoxAI result with the code and a How it works panel](docs/result.jpg)
+
 Built for the Mem0 AI/ML & Generative AI Developer Intern assignment.
 
 ## Features
