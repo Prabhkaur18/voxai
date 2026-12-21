@@ -5,8 +5,7 @@ A voice-controlled AI agent. You speak, type or upload audio; it transcribes the
 **Live demo:** https://voxaii.streamlit.app
 (Hosted on Streamlit Cloud's free tier, so the first load after a quiet period can take a moment.)
 
-- **Demo video:** https://youtu.be/apt9DX5mSoo?si=rwHeNUOIpiQ3VhYS
-- **Write-up:** [How I built a voice-controlled AI agent that listens, thinks and acts](https://medium.com/@prabhkaur1811/how-i-built-a-voice-controlled-ai-agent-that-listens-thinks-and-acts-5986aeb676ee)
+**Write-up:** [How I built a voice-controlled AI agent that listens, thinks and acts](https://medium.com/@prabhkaur1811/how-i-built-a-voice-controlled-ai-agent-that-listens-thinks-and-acts-5986aeb676ee)
 
 Built for the Mem0 AI/ML & Generative AI Developer Intern assignment.
 
