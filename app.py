@@ -1,256 +1,170 @@
-import streamlit as st
+import html
 import os
+
+import streamlit as st
+from dotenv import load_dotenv
 
 from stt import transcribe_audio
 from intent import detect_intent
 from tools import execute_action
 
-import base64
-from dotenv import load_dotenv
 load_dotenv()
 
+st.set_page_config(page_title="VoxAI", page_icon=":material/graphic_eq:", layout="centered")
 
-# ---------- LOAD BACKGROUND ----------
-def get_base64(file):
-    with open(file, "rb") as f:
-        return base64.b64encode(f.read()).decode()
+INTENT_LABELS = {
+    "write_code": "Write code",
+    "create_file": "Create a file",
+    "summarize": "Summarize",
+    "general_chat": "Answer a question",
+}
 
-img = get_base64("background.png")
-
-# ---------- PAGE CONFIG ----------
-st.set_page_config(page_title="VoxAI", page_icon="🎤", layout="wide")
-
-# ---------- LOAD FONTS ----------
-st.markdown("""
-<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700&family=Exo+2:wght@400&display=swap" rel="stylesheet">
-""", unsafe_allow_html=True)
-
-# ---------- CSS ----------
-st.markdown(f"""
+st.html(r"""
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
 <style>
+:root {
+    --paper: #F4F5F7;
+    --ink: #16181D;
+    --muted: #5B6270;
+    --line: #DADDE3;
+    --rec: #E5484D;
+    --done: #1F8A5B;
+}
 
-/* REMOVE TOP SPACE */
-.block-container {{
-    padding-top: 0rem !important;
-    padding-bottom: 0rem !important;
-}}
-header, footer {{
-    visibility: hidden;
-}}
+.stApp { background: var(--paper); }
+html, body, .stApp, .stMarkdown, button, input, label { font-family: 'Geist', system-ui, sans-serif; color: var(--ink); }
+header[data-testid="stHeader"] { background: transparent; }
+footer { visibility: hidden; }
+.block-container { max-width: 760px; padding-top: 4.5rem; padding-bottom: 4rem; }
 
-/* 🌌 BACKGROUND (MOVING FIXED) */
-.stApp {{
-    background: url("data:image/png;base64,{img}");
-    background-size: cover;
-    background-position: center center;
-    background-repeat: no-repeat;
-    background-attachment: fixed;
-    animation: galaxyMove 60s linear infinite;
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-}}
+/* Header */
+.vx-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 0.4rem; }
+.vx-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--rec); box-shadow: 0 0 0 5px rgba(229,72,77,0.14); }
+.vx-name { font-family: 'Instrument Serif', serif; font-size: 2.6rem; line-height: 1; letter-spacing: -0.01em; }
+.vx-lede { color: var(--muted); font-size: 1.05rem; line-height: 1.6; max-width: 34rem; margin: 0.6rem 0 2.2rem; }
 
-/* 🌌 ANIMATION */
-@keyframes galaxyMove {{
-    0% {{ background-position: 0% 0%; }}
-    50% {{ background-position: 50% 50%; }}
-    100% {{ background-position: 100% 100%; }}
-}}
+/* Tabs */
+.stTabs [data-baseweb="tab-list"] { gap: 1.6rem; border-bottom: 1px solid var(--line); }
+.stTabs [data-baseweb="tab"] { padding: 0 0 0.7rem; background: none; }
+.stTabs [data-baseweb="tab"] p { font-size: 0.95rem; font-weight: 500; color: var(--muted); }
+.stTabs [aria-selected="true"] p { color: var(--ink); }
+.stTabs [data-baseweb="tab-highlight"] { background: var(--ink); height: 2px; }
+.stTabs [data-baseweb="tab-border"] { display: none; }
 
-/* DARK OVERLAY */
-.stApp::before {{
-    content: "";
-    position: fixed;
-    width: 100%;
-    height: 100%;
-    background: rgba(0,0,0,0.55);
-    z-index: -1;
-}}
+/* Uploader + recorder */
+[data-testid="stFileUploaderDropzone"], [data-testid="stAudioInput"] > div {
+    background: #FFFFFF; border: 1px solid var(--line); border-radius: 10px;
+}
+[data-testid="stFileUploaderDropzone"] button {
+    background: var(--ink); color: #fff; border: none; border-radius: 8px; font-weight: 500;
+}
+[data-testid="stFileUploaderDropzone"] button:hover { background: #2A2D35; color: #fff; }
+[data-testid="stWidgetLabel"] p { font-size: 0.9rem; color: var(--muted); }
 
-/* TITLE */
-.title {{
-    font-family: 'Orbitron', sans-serif;
-    font-size: 55px;
-    text-align: center;
-    color: #00ffe7;
-    text-shadow: 0 0 30px #00ffe7;
-    letter-spacing: 2px;
-}}
+/* Result steps */
+.vx-step { display: grid; grid-template-columns: 2rem 1fr; gap: 0 1rem; padding: 1.3rem 0 0.4rem; border-top: 1px solid var(--line); }
+.vx-step:first-of-type { margin-top: 2.4rem; }
+.vx-num { font-size: 0.85rem; color: var(--muted); padding-top: 0.15rem; font-variant-numeric: tabular-nums; }
+.vx-label { font-size: 0.9rem; font-weight: 500; color: var(--muted); margin-bottom: 0.6rem; }
+.vx-quote { font-family: 'Instrument Serif', serif; font-size: 1.9rem; line-height: 1.3; color: var(--ink); }
+.vx-quote::before { content: "\201C"; }
+.vx-quote::after { content: "\201D"; }
+.vx-intents { display: flex; flex-wrap: wrap; gap: 8px; }
+.vx-intent { background: #FFFFFF; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 0.92rem; }
+.vx-meta { color: var(--muted); font-size: 0.9rem; margin-top: 0.6rem; }
+.vx-result { display: flex; gap: 10px; align-items: baseline; font-size: 1rem; line-height: 1.5; }
+.vx-result::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--done); transform: translateY(-1px); }
+.vx-result.fail::before { background: var(--rec); }
+.vx-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; color: var(--muted); margin-top: 0.4rem; }
+[data-testid="stCode"] { margin-left: 3rem; }
+[data-testid="stCode"] pre { border-radius: 10px; border: 1px solid var(--line); }
+.vx-try { margin-top: 2.4rem; color: var(--muted); font-size: 0.92rem; }
+.vx-try ul { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+.vx-try li { font-family: 'Instrument Serif', serif; font-size: 1.25rem; color: var(--ink); padding: 0.35rem 0; }
 
-/* SUBTITLE */
-.subtitle {{
-    font-family: 'Exo 2', sans-serif;
-    text-align: center;
-    font-size: 20px;
-    color: #ffffff;
-    margin-bottom: 25px;
-    letter-spacing: 1px;
-}}
-
-/* UPLOADER BOX */
-[data-testid="stFileUploader"] {{
-    background: rgba(0,0,0,0.75) !important;
-    border: 2px dashed #00ffe7 !important;
-    border-radius: 15px !important;
-    padding: 25px !important;
-}}
-
-/* REMOVE INNER WHITE */
-[data-testid="stFileUploader"] section {{
-    background: transparent !important;
-    border: none !important;
-}}
-
-/* DROP YOUR AUDIO HERE - pink and bold */
-[data-testid="stMarkdownContainer"] p {{
-    color: #ff9de2 !important;
-    font-weight: 800 !important;
-    font-size: 20px !important;
-}}
-
-/* 200MB text - cyan and not bold */
-[data-testid="stFileUploaderDropzone"] span {{
-    color: #00ffe7 !important;
-    font-weight: 400 !important;
-    font-size: 14px !important;
-    opacity: 1 !important;
-}}
-
-/* BUTTON */
-[data-testid="stFileUploader"] button {{
-    background: linear-gradient(45deg, #00ffe7, #0066ff) !important;
-    border-radius: 10px !important;
-}}
-
-[data-testid="stFileUploader"] button p {{
-    color: white !important;
-    font-weight: bold !important;
-}}
-
-/* GLASS BOX */
-.box {{
-    padding: 20px;
-    border-radius: 15px;
-    background: rgba(0,0,0,0.6);
-    backdrop-filter: blur(10px);
-    border: 1px solid rgba(0,255,231,0.3);
-    box-shadow: 0 0 20px rgba(0,255,231,0.3);
-    color: white !important;
-    font-weight: 800 !important;
-    font-size: 16px !important;
-}}
-
-/* SECTION HEADINGS - purple and bold */
-.section {{
-    font-size: 22px;
-    color: #ffd700 !important;
-    font-weight: 800 !important;
-}}
-
-/* 📱 MOBILE FIX */
-@media (max-width: 768px) {{
-
-    .title {{
-        font-size: 32px !important;
-    }}
-
-    .subtitle {{
-        font-size: 14px !important;
-    }}
-
-    [data-testid="stFileUploader"] {{
-        padding: 15px !important;
-    }}
-
-    [data-testid="stFileUploader"] label {{
-        font-size: 16px !important;
-    }}
-
-    [data-testid="stFileUploader"] button {{
-        width: 100% !important;
-    }}
-
-    .box {{
-        padding: 15px !important;
-    }}
-}}
-
-/* FULL SCREEN HEIGHT + CENTER FIX */
-html, body {{
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow-x: hidden;
-}}
-
-.block-container {{
-    min-height: 100vh !important;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-}}
-
-
+@media (max-width: 640px) {
+    .block-container { padding-top: 2.5rem; }
+    .vx-name { font-size: 2.1rem; }
+    .vx-quote { font-size: 1.5rem; }
+    .vx-step { grid-template-columns: 1.4rem 1fr; gap: 0 0.7rem; }
+    [data-testid="stCode"] { margin-left: 0; }
+}
 </style>
-""", unsafe_allow_html=True)
+""")
 
-# ---------- UI ----------
-st.markdown('<div class="title">🌌 VoxAI</div>', unsafe_allow_html=True)
-st.markdown('<div class="subtitle">Voice → Intelligence → Action</div>', unsafe_allow_html=True)
 
-st.divider()
+def step(num: int, label: str, body: str) -> None:
+    st.markdown(
+        f'<div class="vx-step"><div class="vx-num">{num}</div>'
+        f'<div><div class="vx-label">{label}</div>{body}</div></div>',
+        unsafe_allow_html=True,
+    )
 
-tab1, tab2 = st.tabs(["📁 Upload Audio", "🎤 Record Microphone"])
 
+# ---------- Header ----------
+st.markdown(
+    '<div class="vx-brand"><span class="vx-dot"></span><span class="vx-name">VoxAI</span></div>'
+    '<p class="vx-lede">Say what you need. VoxAI writes the code, creates the file, '
+    'or summarizes the text, and shows you exactly what it did.</p>',
+    unsafe_allow_html=True,
+)
+
+# ---------- Input ----------
+tab_rec, tab_up = st.tabs(["Record", "Upload a file"])
 uploaded_file = None
 
-with tab1:
-    uploaded_file = st.file_uploader("🎧 DROP YOUR AUDIO HERE", type=["wav", "mp3", "mp4"])
-
-with tab2:
-    mic_file = st.audio_input("Click to record")
+with tab_rec:
+    mic_file = st.audio_input("Press the mic and speak your request")
     if mic_file:
         uploaded_file = mic_file
 
-if uploaded_file is not None:
+with tab_up:
+    file = st.file_uploader("WAV, MP3 or MP4", type=["wav", "mp3", "mp4"])
+    if file:
+        uploaded_file = file
 
+# ---------- Pipeline ----------
+if uploaded_file is None:
+    st.markdown(
+        '<div class="vx-try">Try saying<ul>'
+        '<li>“Write a Python function that checks if a number is prime.”</li>'
+        '<li>“Create a file called notes.txt.”</li>'
+        '<li>“Summarize this: machine learning lets computers learn from data.”</li>'
+        '</ul></div>',
+        unsafe_allow_html=True,
+    )
+else:
+    os.makedirs("output", exist_ok=True)
     file_path = os.path.join("output", uploaded_file.name)
-
     with open(file_path, "wb") as f:
         f.write(uploaded_file.read())
 
-    col1, col2 = st.columns(2)
-
-    with col1:
-        st.markdown('<div class="section">🧾 Transcribed Text</div>', unsafe_allow_html=True)
+    with st.spinner("Listening..."):
         text = transcribe_audio(file_path)
-        st.markdown(f'<div class="box">{text}</div>', unsafe_allow_html=True)
+    step(1, "What you said", f'<div class="vx-quote">{html.escape(text)}</div>')
 
-    with col2:
-        st.markdown('<div class="section">🧠 Detected Intent</div>', unsafe_allow_html=True)
+    with st.spinner("Working out what you want..."):
         intent = detect_intent(text)
-        st.markdown(f'<div class="box">{intent.get("intent", "unknown")}</div>', unsafe_allow_html=True)
+    intents = intent.get("intents") or [intent.get("intent", "general_chat")]
+    chips = "".join(
+        f'<span class="vx-intent">{INTENT_LABELS.get(i, html.escape(str(i)))}</span>' for i in intents
+    )
+    details = intent.get("details") or {}
+    meta = []
+    if details.get("filename"):
+        meta.append(f"File: {html.escape(str(details['filename']))}")
+    if details.get("language"):
+        meta.append(f"Language: {html.escape(str(details['language']))}")
+    meta_html = f'<div class="vx-meta">{"&nbsp;&nbsp;".join(meta)}</div>' if meta else ""
+    step(2, "What it understood", f'<div class="vx-intents">{chips}</div>{meta_html}')
 
-    st.divider()
+    with st.spinner("Doing it..."):
+        result = execute_action(intent, text)
+    ok = result.get("success")
+    body = f'<div class="vx-result{"" if ok else " fail"}">{html.escape(str(result.get("message", "")))}</div>'
+    if ok and result.get("file_path"):
+        body += f'<div class="vx-path">Saved to {html.escape(str(result["file_path"]))}</div>'
+    step(3, "What it did", body)
 
-    st.markdown('<div class="section">⚙️ Action Execution</div>', unsafe_allow_html=True)
-
-    intent_result = intent
-    action_result = execute_action(intent_result, text)
-
-    col3, col4 = st.columns(2)
-    with col3:
-        st.markdown('<div class="section">💻 Output</div>', unsafe_allow_html=True)
-        if action_result.get("output"):
-            st.code(action_result["output"], language=action_result.get("language", "text"))
-    with col4:
-        st.markdown('<div class="section">✅ Result</div>', unsafe_allow_html=True)
-        if action_result["success"]:
-            st.success(action_result["message"])
-            if action_result.get("file_path"):
-                st.info(f"📁 Saved to: {action_result['file_path']}")
-        else:
-            st.error(action_result["message"])
+    if result.get("output"):
+        st.code(result["output"], language=result.get("language") or "text")

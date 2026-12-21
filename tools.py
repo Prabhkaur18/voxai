@@ -38,7 +38,7 @@ def execute_action(intent_result: dict, transcription: str) -> dict:
     combined_output = "\n\n---\n\n".join(
         [r["output"] for r in results if r.get("output")]
     )
-    combined_message = "\n".join([r["message"] for r in results])
+    combined_message = " ".join([r["message"] for r in results])
     combined_files = [r["file_path"] for r in results if r.get("file_path")]
 
     return {
@@ -90,7 +90,7 @@ def _handle_write_code(details: dict, transcription: str) -> dict:
     return {
         "success": True,
         "action": "write_code → save_file",
-        "message": f"✅ Code generated and saved to `output/{filename}`",
+        "message": f"Wrote the {language.capitalize()} code and saved it as {filename}.",
         "output": code,
         "file_path": str(file_path),
         "language": language,
@@ -112,7 +112,7 @@ def _handle_create_file(details: dict, transcription: str) -> dict:
         return {
             "success": True,
             "action": "create_folder",
-            "message": f"✅ Folder `output/{folder_name}/` created successfully",
+            "message": f"Created the folder {folder_name}.",
             "output": None,
             "file_path": str(folder_path),
             "language": None,
@@ -130,7 +130,7 @@ def _handle_create_file(details: dict, transcription: str) -> dict:
     return {
         "success": True,
         "action": "create_file",
-        "message": f"✅ File `output/{filename}` created successfully",
+        "message": f"Created the file {filename}.",
         "output": content,
         "file_path": str(file_path),
         "language": "text",
@@ -151,7 +151,7 @@ def _handle_summarize(details: dict, transcription: str) -> dict:
     return {
         "success": True,
         "action": "summarize_text",
-        "message": f"✅ Summary saved to `output/{filename}`",
+        "message": f"Summarized the text and saved it as {filename}.",
         "output": summary,
         "file_path": str(file_path),
         "language": "text",
@@ -164,7 +164,7 @@ def _handle_chat(transcription: str) -> dict:
     return {
         "success": True,
         "action": "general_chat",
-        "message": "✅ Response generated",
+        "message": "Here's the answer.",
         "output": response,
         "file_path": None,
         "language": "text",
