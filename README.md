@@ -11,8 +11,6 @@ A voice-controlled AI agent. You speak, type or upload audio; it transcribes the
 
 ![A VoxAI result with the code and a How it works panel](docs/result.jpg)
 
-Built for the Mem0 AI/ML & Generative AI Developer Intern assignment.
-
 ## Features
 
 - **Three ways in:** record with the microphone, type the request, or upload a `.wav`, `.mp3` or `.mp4` file
